@@ -40,12 +40,16 @@ export async function POST(request: Request) {
         : '';
     if (!siteId) return NextResponse.json({ accepted: true });
     const supabase = serverSupabase();
-    const { data: integration } = await supabase
+    const { data: integration, error: integrationError } = await supabase
       .from('webflow_integrations')
-      .select('id, api_key_id')
+      .select('id, user_id, api_key_id')
       .eq('webflow_site_id', siteId)
       .eq('status', 'connected')
       .maybeSingle();
+    if (integrationError) {
+      console.error('Unable to resolve the Webflow site integration', integrationError);
+      return NextResponse.json({ error: 'Unable to resolve the Webflow site integration' }, { status: 409 });
+    }
     if (!integration) return NextResponse.json({ accepted: true });
     const { data: assignments } = await supabase
       .from('webflow_scenario_sites')
@@ -68,11 +72,11 @@ export async function POST(request: Request) {
     }
     const { data: apiKey } = await supabase
       .from('api_keys')
-      .select('key')
+      .select('key, user_id')
       .eq('id', integration.api_key_id)
       .is('revoked_at', null)
       .maybeSingle();
-    if (!apiKey?.key) return NextResponse.json({ error: 'Assigned API key is unavailable' }, { status: 409 });
+    if (!apiKey?.key || apiKey.user_id !== integration.user_id) return NextResponse.json({ error: 'Assigned API key is unavailable' }, { status: 409 });
     const templatePayload = { ...payload, triggerType: event.triggerType || 'form_submission' };
     const title = renderTemplate(scenario.title_template, templatePayload);
     const body = renderTemplate(scenario.body_template, templatePayload);
